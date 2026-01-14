@@ -1,0 +1,5 @@
+{
+  "name": "Heerens Auditory Verification Tool",
+  "description": "A scientific instrument to verify the differentiation and squaring auditory theory of Willem Heerens using 1/f signal generation and phase-controlled oscillators.",
+  "requestFramePermissions": []
+}
