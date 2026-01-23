@@ -4,7 +4,7 @@ export class AudioEngine {
   private context: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
-  private nodes: Map<string, { osc: OscillatorNode; gain: GainNode }> = new Map();
+  private nodes: Map<string, { osc: OscillatorNode; gain: GainNode; lastPhase: number }> = new Map();
   private isRunning: boolean = false;
 
   constructor() {
@@ -38,9 +38,9 @@ export class AudioEngine {
   }
 
   public setMasterVolume(value: number) {
-    if (this.masterGain) {
+    if (this.masterGain && this.context) {
       // Smooth transition to avoid clicks
-      this.masterGain.gain.setTargetAtTime(value, this.context!.currentTime, 0.05);
+      this.masterGain.gain.setTargetAtTime(value, this.context.currentTime, 0.05);
     }
   }
 
@@ -80,10 +80,6 @@ export class AudioEngine {
     // Heerens Logic
     if (globalHeerens && osc.useHeerens) {
       // Find f_min among all active oscillators that also have useHeerens=true
-      // Note: We use 'active' to determine the set, even if currently silenced by Solo elsewhere,
-      // because 1/f relationship implies the physical set of frequencies relative to each other.
-      // However, usually we only care about what is audible. 
-      // Let's assume the Curve depends on ENABLED oscillators.
       const activeHeerensOscs = allOscs.filter(o => o.active && o.useHeerens);
       
       if (activeHeerensOscs.length > 0) {
@@ -130,12 +126,18 @@ export class AudioEngine {
       } else {
         const existing = this.nodes.get(p.id)!;
         
-        // Check if we need to recreate (Phase or Frequency changed?)
         // Frequency update
         existing.osc.frequency.setTargetAtTime(p.frequency, this.context!.currentTime, 0.05);
 
         // Gain update (Smooth transition)
         existing.gain.gain.setTargetAtTime(targetGain, this.context!.currentTime, 0.05);
+
+        // Phase update check
+        // We only update if phase has changed to avoid unnecessary setPeriodicWave calls
+        if (existing.lastPhase !== p.phase) {
+            this.applyPhase(existing.osc, p.phase);
+            existing.lastPhase = p.phase;
+        }
       }
     });
   }
@@ -159,6 +161,30 @@ export class AudioEngine {
     }
   }
 
+  private applyPhase(osc: OscillatorNode, phaseDeg: number) {
+    if (!this.context) return;
+
+    const phaseRad = (phaseDeg * Math.PI) / 180;
+    const real = new Float32Array(2);
+    const imag = new Float32Array(2);
+    
+    // Web Audio PeriodicWave: 
+    // x(t) = Sum( real[n]*cos(nt) + imag[n]*sin(nt) )
+    // We want sine wave with phase shift: sin(t + phi)
+    // sin(t + phi) = sin(t)cos(phi) + cos(t)sin(phi)
+    // So:
+    // coeff of sin(t) (imag[1]) is cos(phi)
+    // coeff of cos(t) (real[1]) is sin(phi)
+    
+    real[0] = 0;
+    imag[0] = 0;
+    real[1] = Math.sin(phaseRad); 
+    imag[1] = Math.cos(phaseRad); 
+
+    const wave = this.context.createPeriodicWave(real, imag, { disableNormalization: false });
+    osc.setPeriodicWave(wave);
+  }
+
   private createOscillator(p: OscillatorParam) {
     if (!this.context || !this.masterGain) return;
 
@@ -168,18 +194,8 @@ export class AudioEngine {
     const osc = this.context.createOscillator();
     osc.frequency.value = p.frequency;
 
-    // PHASE CONTROL
-    const phaseRad = (p.phase * Math.PI) / 180;
-    const real = new Float32Array(2);
-    const imag = new Float32Array(2);
-    
-    real[0] = 0;
-    imag[0] = 0;
-    real[1] = Math.sin(phaseRad);
-    imag[1] = Math.cos(phaseRad);
-
-    const wave = this.context.createPeriodicWave(real, imag, { disableNormalization: false });
-    osc.setPeriodicWave(wave);
+    // Apply initial Phase
+    this.applyPhase(osc, p.phase);
 
     // Connections
     osc.connect(gainNode);
@@ -187,7 +203,7 @@ export class AudioEngine {
     
     osc.start();
 
-    this.nodes.set(p.id, { osc, gain: gainNode });
+    this.nodes.set(p.id, { osc, gain: gainNode, lastPhase: p.phase });
   }
 
   public stopAll() {

@@ -159,7 +159,13 @@ export default function App() {
         <div className="flex-1 h-1/2 md:h-full p-4 flex flex-col gap-4 bg-slate-900/30">
           
           <div className="flex-1 min-h-0">
-             <SpectrumAnalyzer mode={analyzerMode} onModeChange={setAnalyzerMode} isPlaying={isPlaying} />
+             <SpectrumAnalyzer 
+                mode={analyzerMode} 
+                onModeChange={setAnalyzerMode} 
+                isPlaying={isPlaying}
+                oscillators={oscillators}
+                globalHeerens={globalHeerens}
+             />
           </div>
 
           {/* Info Card / Theory Summary */}

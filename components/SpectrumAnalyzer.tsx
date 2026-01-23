@@ -1,20 +1,33 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../services/audioEngine';
-import { AnalyzerMode } from '../types';
+import { simulationEngine } from '../services/simulationEngine';
+import { AnalyzerMode, OscillatorParam } from '../types';
 
 interface SpectrumAnalyzerProps {
   mode: AnalyzerMode;
   onModeChange: (mode: AnalyzerMode) => void;
   isPlaying: boolean;
+  oscillators: OscillatorParam[];
+  globalHeerens: boolean;
 }
 
-export const SpectrumAnalyzer: React.FC<SpectrumAnalyzerProps> = ({ mode, onModeChange, isPlaying }) => {
+export const SpectrumAnalyzer: React.FC<SpectrumAnalyzerProps> = ({ 
+    mode, 
+    onModeChange, 
+    isPlaying,
+    oscillators,
+    globalHeerens
+}) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const mousePosRef = useRef<{ x: number; y: number } | null>(null);
-  const [maxFreq, setMaxFreq] = useState(3000);
+  
+  // Persist visual data across re-renders (fixes freeze disappearing on state change)
+  const lastDataRef = useRef<Uint8Array | null>(null);
+
+  const [maxFreq, setMaxFreq] = useState(8000); 
   const [isFrozen, setIsFrozen] = useState(false);
-  const requestRef = useRef<number>();
+  const requestRef = useRef<number>(0);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -30,6 +43,13 @@ export const SpectrumAnalyzer: React.FC<SpectrumAnalyzerProps> = ({ mode, onMode
     mousePosRef.current = null;
   };
 
+  // Reset freeze state and clear buffer when changing modes
+  // This prevents the "ghosting" issue where frozen data from Mode A is displayed in Mode B
+  useEffect(() => {
+    setIsFrozen(false);
+    lastDataRef.current = null;
+  }, [mode]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -40,11 +60,13 @@ export const SpectrumAnalyzer: React.FC<SpectrumAnalyzerProps> = ({ mode, onMode
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const bufferLength = analyser.frequencyBinCount;
-    const dataArray = new Uint8Array(bufferLength);
+    const audioBufferLength = analyser.frequencyBinCount;
+    // Local buffer for this effect cycle
+    const audioDataArray = new Uint8Array(audioBufferLength);
     
-    // Shared Drawing Logic
     const drawScene = (data: Uint8Array) => {
+        const bufferLen = data.length;
+        
         // 1. Clear Background
         ctx.fillStyle = '#020617'; // slate-950
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -70,7 +92,7 @@ export const SpectrumAnalyzer: React.FC<SpectrumAnalyzerProps> = ({ mode, onMode
 
         const sampleRate = analyser.context.sampleRate;
         const nyquist = sampleRate / 2;
-        const maxIndex = Math.floor((maxFreq / nyquist) * bufferLength);
+        const maxIndex = Math.floor((maxFreq / nyquist) * bufferLen);
         
         let started = false;
         const padding = 12; // Pixels from top
@@ -78,16 +100,7 @@ export const SpectrumAnalyzer: React.FC<SpectrumAnalyzerProps> = ({ mode, onMode
 
         for (let i = 0; i < maxIndex; i++) {
             const v = data[i] / 255.0;
-            let y = 0;
-
-            if (mode === AnalyzerMode.LOGARITHMIC) {
-                y = canvas.height - (v * drawHeight);
-            } else {
-                // Heerens Energy Mode: Height = v^6
-                const heerensValue = Math.pow(v, 6); 
-                y = canvas.height - (heerensValue * drawHeight);
-            }
-
+            const y = canvas.height - (v * drawHeight);
             const x = (i / maxIndex) * canvas.width;
 
             if (!started) {
@@ -104,15 +117,19 @@ export const SpectrumAnalyzer: React.FC<SpectrumAnalyzerProps> = ({ mode, onMode
         // 4. Mode Text Overlay
         ctx.fillStyle = mode === AnalyzerMode.LOGARITHMIC ? '#60a5fa' : '#fbbf24';
         ctx.font = 'bold 14px sans-serif';
-        ctx.fillText(mode === AnalyzerMode.LOGARITHMIC ? 'LOGARITHMIC (dB)' : 'HEERENS ENERGY (1/f)', 20, 30);
+        ctx.fillText(mode === AnalyzerMode.LOGARITHMIC ? 'LOGARITHMIC (Standard FFT)' : 'HEERENS ENERGY (Simulation)', 20, 30);
+        if (mode === AnalyzerMode.LINEAR_HEERENS) {
+            ctx.font = '10px sans-serif';
+            ctx.fillText('Processing: (dv/dt)² -> FFT', 20, 45);
+        }
 
         // 5. Tooltip Overlay
         if (mousePosRef.current) {
             const { x } = mousePosRef.current;
             const hoverFreq = (x / canvas.width) * maxFreq;
-            const index = Math.floor((hoverFreq / nyquist) * bufferLength);
+            const index = Math.floor((hoverFreq / nyquist) * bufferLen);
             
-            if (index >= 0 && index < bufferLength) {
+            if (index >= 0 && index < bufferLen) {
                 const rawValue = data[index];
                 const normV = rawValue / 255.0;
 
@@ -127,19 +144,16 @@ export const SpectrumAnalyzer: React.FC<SpectrumAnalyzerProps> = ({ mode, onMode
                 ctx.setLineDash([]);
 
                 // Intersection Point
-                let pointY = 0;
+                const pointY = canvas.height - (normV * drawHeight);
                 let valueText = '';
                 
                 if (mode === AnalyzerMode.LOGARITHMIC) {
-                    pointY = canvas.height - (normV * drawHeight);
                     const minDb = analyser.minDecibels;
                     const maxDb = analyser.maxDecibels;
                     const db = minDb + normV * (maxDb - minDb);
                     valueText = `${db.toFixed(1)} dB`;
                 } else {
-                    const energy = Math.pow(normV, 6);
-                    pointY = canvas.height - (energy * drawHeight);
-                    valueText = `E: ${energy.toFixed(4)}`;
+                    valueText = `E: ${(normV * 100).toFixed(1)}%`;
                 }
 
                 ctx.beginPath();
@@ -177,9 +191,11 @@ export const SpectrumAnalyzer: React.FC<SpectrumAnalyzerProps> = ({ mode, onMode
     const resize = () => {
       canvas.width = container.clientWidth;
       canvas.height = container.clientHeight;
-      // Redraw immediately on resize. If not playing, draw silence.
-      if (!isPlaying) {
-          drawScene(new Uint8Array(bufferLength));
+      // Redraw immediately on resize using existing data
+      if (lastDataRef.current) {
+          drawScene(lastDataRef.current);
+      } else {
+          drawScene(new Uint8Array(audioBufferLength));
       }
     };
     window.addEventListener('resize', resize);
@@ -188,26 +204,45 @@ export const SpectrumAnalyzer: React.FC<SpectrumAnalyzerProps> = ({ mode, onMode
     const animate = () => {
         requestRef.current = requestAnimationFrame(animate);
 
-        // If frozen, we skip getting new data and re-drawing. 
-        // Note: This effectively "freezes" the visual including tooltips.
-        if (isFrozen) return;
-
-        analyser.getByteFrequencyData(dataArray);
-        drawScene(dataArray);
+        // Only fetch/calculate NEW data if playing and NOT frozen.
+        if (isPlaying && !isFrozen) {
+             if (mode === AnalyzerMode.LINEAR_HEERENS) {
+                 simulationEngine.setSampleRate(analyser.context.sampleRate);
+                 const simData = simulationEngine.generateHeerensData(oscillators, globalHeerens);
+                 lastDataRef.current = simData;
+             } else {
+                 analyser.getByteFrequencyData(audioDataArray);
+                 // Reference assignment is safe here because if useEffect re-runs, 
+                 // lastDataRef still points to the old closure's array which holds the frozen data.
+                 lastDataRef.current = audioDataArray;
+             }
+        }
+        
+        // Always draw the current state (fresh or frozen)
+        if (lastDataRef.current) {
+            drawScene(lastDataRef.current);
+        } else if (!isPlaying) {
+            // Render silence if we have no data and not playing
+            drawScene(new Uint8Array(audioBufferLength));
+        }
     };
 
     if (isPlaying) {
         animate();
     } else {
-        // Render silence immediately once
-        drawScene(new Uint8Array(bufferLength));
+        // Handle stop state
+        if (isFrozen && lastDataRef.current) {
+            drawScene(lastDataRef.current);
+        } else {
+            drawScene(new Uint8Array(audioBufferLength));
+        }
     }
 
     return () => {
       window.removeEventListener('resize', resize);
       if (requestRef.current) cancelAnimationFrame(requestRef.current);
     };
-  }, [mode, maxFreq, isFrozen, isPlaying]);
+  }, [mode, maxFreq, isFrozen, isPlaying, oscillators, globalHeerens]);
 
   return (
     <div className="flex flex-col h-full bg-slate-900 border border-slate-800 rounded-lg overflow-hidden shadow-xl">
@@ -233,8 +268,8 @@ export const SpectrumAnalyzer: React.FC<SpectrumAnalyzerProps> = ({ mode, onMode
                 <input 
                     type="range" 
                     min="500" 
-                    max="10000" 
-                    step="100"
+                    max="12000" 
+                    step="500"
                     value={maxFreq} 
                     onChange={(e) => setMaxFreq(Number(e.target.value))}
                     className="w-32 h-1 bg-slate-700 rounded-lg appearance-none cursor-pointer"

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { OscillatorParam } from '../types';
 
 interface OscillatorListProps {
@@ -8,6 +8,68 @@ interface OscillatorListProps {
   onAdd: () => void;
   globalHeerens: boolean;
 }
+
+const NumberInput: React.FC<{
+  value: number;
+  onChange: (val: number) => void;
+  className?: string;
+  step?: string;
+  min?: string;
+  max?: string;
+  disabled?: boolean;
+}> = ({ value, onChange, className, step, min, max, disabled }) => {
+  const [text, setText] = useState(value.toString());
+
+  // Synchronize internal text state with external value prop
+  useEffect(() => {
+    const currentNum = parseFloat(text);
+    
+    // 1. If the prop value matches the current parsed text, don't update.
+    // This prevents cursor jumps or formatting changes while typing (e.g. typing "1.0")
+    if (!isNaN(currentNum) && Math.abs(currentNum - value) < 0.0001) return;
+    
+    // 2. Special handling for 0 vs empty string.
+    // If the external value is 0, but the user has cleared the box (text is ""), keep it empty.
+    if (value === 0 && text.trim() === '') return;
+    
+    setText(value.toString());
+  }, [value]);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newText = e.target.value;
+    setText(newText);
+    
+    if (newText.trim() === '') {
+      // Send 0 to the engine, but keep text empty so user can type fresh
+      onChange(0);
+    } else {
+      const parsed = parseFloat(newText);
+      if (!isNaN(parsed)) {
+        onChange(parsed);
+      }
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLInputElement>) => {
+    // Blur the input when scrolling to prevent value changes.
+    // This solves the issue of accidental value changes when scrolling down the page.
+    e.currentTarget.blur();
+  };
+
+  return (
+    <input
+      type="number"
+      step={step}
+      min={min}
+      max={max}
+      value={text}
+      onChange={handleChange}
+      onWheel={handleWheel}
+      disabled={disabled}
+      className={className}
+    />
+  );
+};
 
 const OscillatorCard: React.FC<{
   osc: OscillatorParam;
@@ -64,10 +126,9 @@ const OscillatorCard: React.FC<{
         {/* Frequency */}
         <div className="flex flex-col">
           <label className="text-xs text-slate-400 mb-1">Frequency (Hz)</label>
-          <input
-            type="number"
+          <NumberInput
             value={osc.frequency}
-            onChange={(e) => onUpdate(osc.id, { frequency: parseFloat(e.target.value) || 0 })}
+            onChange={(val) => onUpdate(osc.id, { frequency: val })}
             className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-sm font-mono focus:border-blue-500 outline-none text-blue-200"
           />
         </div>
@@ -75,12 +136,11 @@ const OscillatorCard: React.FC<{
         {/* Phase */}
         <div className="flex flex-col">
           <label className="text-xs text-slate-400 mb-1">Phase (Deg)</label>
-          <input
-            type="number"
+          <NumberInput
             min="0"
             max="360"
             value={osc.phase}
-            onChange={(e) => onUpdate(osc.id, { phase: parseFloat(e.target.value) || 0 })}
+            onChange={(val) => onUpdate(osc.id, { phase: val })}
             className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-sm font-mono focus:border-purple-500 outline-none text-purple-200"
           />
         </div>
@@ -94,11 +154,10 @@ const OscillatorCard: React.FC<{
             </span>
           </label>
           <div className="relative">
-            <input
-              type="number"
+            <NumberInput
               step="0.01"
               value={osc.multiplier}
-              onChange={(e) => onUpdate(osc.id, { multiplier: parseFloat(e.target.value) || 0 })}
+              onChange={(val) => onUpdate(osc.id, { multiplier: val })}
               disabled={isMultiplierDisabled}
               className={`w-full border rounded px-2 py-1 text-sm font-mono outline-none transition-colors ${
                 isMultiplierDisabled 
