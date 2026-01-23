@@ -6,6 +6,7 @@ const CAT_3_4 = "3.4. Addition of harmonics and their influence on beat phenomen
 const CAT_3_5 = "3.5. Modifying a beat frequency by adding a low frequency stimulus";
 const CAT_3_7 = "3.7. Is pitch shift in an enharmonic tone complex an illusion?";
 const CAT_3_8 = "3.8. Infrasound can also be heard according to the squaring principle";
+const CAT_4_0 = "4.0. Phase & Pitch Verification (CI Experiments)";
 
 export const EXPERIMENTS: Experiment[] = [
   // --- 3.2 ---
@@ -214,6 +215,38 @@ export const EXPERIMENTS: Experiment[] = [
       { frequency: 700, multiplier: 1.0, phase: 0, useHeerens: true },
       { frequency: 711, multiplier: 1.0, phase: 180, useHeerens: true },
       { frequency: 720, multiplier: 1.0, phase: 0, useHeerens: true },
+    ]
+  },
+
+  // --- 4.0 (CI Experiments) ---
+  {
+    id: '4.0A',
+    category: CAT_4_0,
+    name: 'Exp 4.0A: Reference (All Phase 0)',
+    description: 'Harmonics 4-10 of 200Hz (800-2000Hz). All phases 0°. Expectation: Clear 200 Hz tone.',
+    oscillators: [
+      { frequency: 800, multiplier: 1.0, phase: 0, useHeerens: true },
+      { frequency: 1000, multiplier: 1.0, phase: 0, useHeerens: true },
+      { frequency: 1200, multiplier: 1.0, phase: 0, useHeerens: true },
+      { frequency: 1400, multiplier: 1.0, phase: 0, useHeerens: true },
+      { frequency: 1600, multiplier: 1.0, phase: 0, useHeerens: true },
+      { frequency: 1800, multiplier: 1.0, phase: 0, useHeerens: true },
+      { frequency: 2000, multiplier: 1.0, phase: 0, useHeerens: true },
+    ]
+  },
+  {
+    id: '4.0B',
+    category: CAT_4_0,
+    name: 'Exp 4.0B: CI Phase Alternation',
+    description: 'Alternating phases (0°/90°). Standard theory: Pitch doubles to 400Hz. Heerens: Stays 200Hz due to differentiation.',
+    oscillators: [
+      { frequency: 800, multiplier: 1.0, phase: 0, useHeerens: true },
+      { frequency: 1000, multiplier: 1.0, phase: 90, useHeerens: true },
+      { frequency: 1200, multiplier: 1.0, phase: 0, useHeerens: true },
+      { frequency: 1400, multiplier: 1.0, phase: 90, useHeerens: true },
+      { frequency: 1600, multiplier: 1.0, phase: 0, useHeerens: true },
+      { frequency: 1800, multiplier: 1.0, phase: 90, useHeerens: true },
+      { frequency: 2000, multiplier: 1.0, phase: 0, useHeerens: true },
     ]
   },
 ];
